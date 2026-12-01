@@ -114,6 +114,6 @@ test('redirige al historial del paciente cuando comienza una atención', async (
         respuesta
     );
 
-    assert.deepEqual(modelo.mock.calls[0].arguments, ['11']);
+    assert.deepEqual(modelo.mock.calls[0].arguments, [11]);
     assert.equal(respuesta.redireccion, '/atenciones/historial/5/3/11');
 });
