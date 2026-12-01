@@ -1,4 +1,4 @@
-name: Node.js CI
+name: Node.js CI and Docker smoke test
 
 on:
   push:
@@ -13,24 +13,46 @@ jobs:
   unit-tests:
     name: Automated controller tests
     runs-on: ubuntu-latest
-
     defaults:
       run:
         working-directory: Turnos Medicos
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: Turnos Medicos/package-lock.json
-
       - name: Install dependencies
         run: npm ci
-
       - name: Run automated tests
         run: npm test
+
+  docker-smoke:
+    name: Docker Compose build and smoke test
+    runs-on: ubuntu-latest
+    env:
+      # Disposable demo credentials only, never real environment secrets.
+      MYSQL_ROOT_PASSWORD: ci-only-root-password
+      MYSQL_PASSWORD: ci-only-application-password
+      SESSION_SECRET: ci-only-session-secret
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Validate Docker Compose configuration
+        run: docker compose -f "Turnos Medicos/compose.yaml" config --quiet
+      - name: Build images and start demo services
+        run: docker compose -f "Turnos Medicos/compose.yaml" up --detach --build --wait
+      - name: Check the application login page
+        run: curl --fail --silent --show-error --retry 15 --retry-connrefused --retry-delay 2 http://127.0.0.1:3000/login > /dev/null
+      - name: Check demo data initialized in MySQL
+        run: |
+          docker compose -f "Turnos Medicos/compose.yaml" exec -T database sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -N -e "SELECT COUNT(*) FROM am.usuarios;"' | grep -q '^1$'
+      - name: Show service logs if smoke test fails
+        if: failure()
+        run: docker compose -f "Turnos Medicos/compose.yaml" logs --no-color --tail=120
+      - name: Stop and remove disposable demo database
+        if: always()
+        run: docker compose -f "Turnos Medicos/compose.yaml" down --volumes --remove-orphans
